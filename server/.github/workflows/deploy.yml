@@ -1,0 +1,63 @@
+# aws-ecs-cicd.yml
+
+name: Deploy to ECS hillzAI cluster
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    env:
+      AWS_REGION: "ca-central-1" # Hardcoded AWS region
+      FULL_ECR_ADDRESS: "923467411806.dkr.ecr.ca-central-1.amazonaws.com/hillz-chatbot-main" # Hardcoded full ECR address
+      FULL_MAIN_ECR_ADDRESS: "923467411806.dkr.ecr.ca-central-1.amazonaws.com/hillz-chatbot-main" # Hardcoded full ECR address
+      ECS_CLUSTER: "hillzAI" # Replace with your ECS cluster name
+      ECS_SERVICE: "hillz-chatbot-main-service-new" # Replace with your ECS service name
+      MAIN_ECS_SERVICE: "hillz-chatbot-main-service-new" # Replace with your ECS service name
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v2
+
+      # Configure AWS credentials (ensure these are stored in GitHub Secrets )
+      - name: Configure AWS credentials
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          aws configure set aws_access_key_id $AWS_ACCESS_KEY_ID
+          aws configure set aws_secret_access_key $AWS_SECRET_ACCESS_KEY
+          aws configure set region $AWS_REGION
+
+      # Download the .env file from S3 with exact name
+      - name: Copy .env file from S3
+        run: aws s3 cp s3://hillz-env-files/ai-files/chatbot.env .env
+
+      # Shorten the GitHub SHA to 8 characters for the Docker image tag
+      - name: Shorten the GitHub SHA
+        run: echo "IMAGE_TAG=${GITHUB_SHA::8}" >> $GITHUB_ENV
+
+      # Build and tag the Docker image
+      - name: Build and tag Docker image
+        run: |
+          docker build -t $FULL_ECR_ADDRESS:$IMAGE_TAG -t $FULL_ECR_ADDRESS:latest .
+
+      # Login to Amazon ECR
+      - name: Login to Amazon ECR
+        run: |
+          aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $FULL_ECR_ADDRESS
+
+      # Push both tags to ECR
+      - name: Push Docker image to ECR
+        run: |
+          docker push $FULL_ECR_ADDRESS:$IMAGE_TAG
+          docker push $FULL_ECR_ADDRESS:latest
+
+      # Deploy to ECS
+      - name: Deploy to Amazon ECS
+        run: |
+          aws ecs update-service --cluster $ECS_CLUSTER --service $ECS_SERVICE --force-new-deployment --region $AWS_REGION
