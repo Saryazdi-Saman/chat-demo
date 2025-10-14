@@ -1,4 +1,5 @@
 LLM based sales assistant.
+
 This directory includes a frontend, and a server directory.
 The fronend and the server communicate through SSE. 
 The LLM Searches the inventory and answers user queries based on available items.
